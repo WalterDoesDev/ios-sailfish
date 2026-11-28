@@ -11,6 +11,8 @@
 #   (needs /usr/lib/sweetgl.dylib in the root, built on macOS).
 # Live kernel log over USB Ethernet (sweetusb=2, patch 0185): run tools/sweet-usbnet.sh
 # on the PC after fastboot boot; SWEETUSB=0 turns it off.
+# Screen mirror (sweetscreen=FPS, patch 0187): python3 -I tools/op3t-screen.py
+# Wi-Fi (QCA6174, sailfishwlan=1) is on; WIFI=0 turns it off.
 # Boot it with: fastboot boot shim/out/op3t-boot.img  (nothing is flashed)
 set -euo pipefail
 kernel=$(realpath "$1") stock=$(realpath "$2") profile=${3:-safe}
@@ -24,7 +26,20 @@ python3 -I tools/mkadt.py "$O/op3t.adt" --op3t
 ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=${SWEETUSB:-2} rd=ufsroot0 unentitled_ios_sim_launch=1"
 ARGS+=" ignition_level=1 wdt_test=no_user_checkin ufsrw=1 rootrw=1 launchd_unsecure_cache=1 wdt=-1"
 ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=backboardd cs_enforcement_disable=1 sweetprof=-"
+ARGS+=" sweetscreen=${SWEETSCREEN:-2}"
 blobs=()
+if [[ ${WIFI:-1} == 1 ]]; then
+	# QCA6174 on PCIe, same wiring as the Pixel 1 (stock 3T DT: rome_vreg PM8994
+	# GPIO 9, wlan_en GPIO 8, bootstrap TLMM 46, PERST 35, WAKE 37). The driver
+	# reads the board id from OTP and loads WLAN-BDF-<id>, else WLAN-BDF: pack
+	# every bdwlan30.bNN the 3T ships under its id.
+	blobs+=(--blob WLAN-OTP="$FW/wlan/otp30.bin" --blob WLAN-FW="$FW/wlan/qwlan30.bin"
+		--blob WLAN-BDF="$FW/wlan/bdwlan30.bin")
+	for f in "$FW"/wlan/bdwlan30.b[0-9a-f][0-9a-f]; do
+		blobs+=(--blob "WLAN-BDF-${f##*.b}=$f")
+	done
+	ARGS+=" sailfishwlan=1"
+fi
 if [[ $profile == gpu ]]; then
 	# CP microcode without the 4-byte version header (README step 3)
 	tail -c +5 "$FW/gpu/a530_pm4.fw" > "$O/pm4.bin"
