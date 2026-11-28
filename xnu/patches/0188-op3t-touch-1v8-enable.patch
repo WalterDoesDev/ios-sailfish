@@ -1,0 +1,34 @@
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index 4fbc56c..1638938 100644
+--- a/bsd/dev/sweet_touch.c
++++ b/bsd/dev/sweet_touch.c
+@@ -45,7 +45,7 @@ void sweet_touch_init(void);
+ #define TOUCH_SCL         88u
+ #define TOUCH_RESET       89u
+ #define TOUCH_ATTN        125u
+-#define TOUCH_SWITCH      49u           /* OP3T: no I2C mux; pin 49 only read for the log */
++#define TOUCH_SWITCH      49u           /* OP3T: touch 1.8 V enable (stock DT synaptics,1v8-gpio), active high */
+ #define TOUCH_ADDR        0x20u
+ #define TOUCH_MAX         10u
+ 
+@@ -554,7 +554,10 @@ touch_thread(void *arg, wait_result_t result)
+ 	if (!touch_clocks()) {
+ 		goto out;
+ 	}
+-	/* OP3T: no I2C mux, leave pin 49 alone */
++	/* OP3T: stock DT synaptics,1v8-gpio = TLMM 49 (active high) switches the
++	 * IC's 1.8 V supply; vdd_2v8 is L22A (voted above). power-delay-ms 200. */
++	touch_gpio(4, 0, 0, 2, true, true);
++	touch_wait(200);
+ 	touch_gpio(0, 3, 0, 8, false, false);   /* blsp_i2c12 (func 3), no pull (board pull-ups) */
+ 	touch_gpio(1, 3, 0, 8, false, false);
+ 	touch_gpio(3, 0, 3, 16, false, false);  /* attention: input, pull-up */
+@@ -562,7 +565,7 @@ touch_thread(void *arg, wait_result_t result)
+ 	touch_gpio(2, 0, 3, 16, true, false);
+ 	touch_wait(2);
+ 	touch_gpio(2, 0, 3, 16, true, true);
+-	touch_wait(150);
++	touch_wait(200);        /* OP3T stock DT: reset-delay-ms 200 */
+ 	printf("SWEET TOUCH: after reset: sda=%u scl=%u attn=%u mux=%#x/%u\n",
+ 	    touch_rd(st.gpio[0], 4) & 1u, touch_rd(st.gpio[1], 4) & 1u, touch_rd(st.gpio[3], 4) & 1u,
+ 	    touch_rd(st.gpio[4], 0), touch_rd(st.gpio[4], 4) & 1u);
