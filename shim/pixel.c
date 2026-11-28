@@ -8,6 +8,7 @@
 #include "console.h"
 #include "loader.h"
 #include "pstore.h"
+#include "fdt.h"
 
 #define PSCI_SYSTEM_RESET	0x84000009UL
 #define APSS_WDT		0x9830000UL	/* qcom,wdt@9830000, 32768 Hz ticks */
@@ -92,6 +93,15 @@ void shim_main(uint64_t dtb)
 #if defined(OP3T)
 	op3t_find_fb();
 	uint64_t payload_end = (dtb > (uintptr_t)_end) ? dtb : TAGS_ADDR;
+	/* LK also copies the ramdisk: it must not land inside the payload. */
+	uint64_t rd_s = 0, rd_e = 0;
+	if (fdt_chosen_u64(dtb, "linux,initrd-start", &rd_s) &&
+	    fdt_chosen_u64(dtb, "linux,initrd-end", &rd_e)) {
+		plog_hex("INITRD start", rd_s);
+		plog_hex("INITRD end", rd_e);
+		if (rd_s > (uintptr_t)_end && rd_s < payload_end)
+			payload_end = rd_s;
+	}
 	plog_hex("PAYLOAD END", payload_end);
 #else
 	uint64_t payload_end = TAGS_ADDR;

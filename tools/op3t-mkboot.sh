@@ -1,0 +1,42 @@
+#!/bin/bash
+# Build the OnePlus 3T RAM-boot image: XNU + ADT (mkadt.py --op3t) + boot-args,
+# packed by mkpayload.py and appended to the -DOP3T shim.
+#
+#   tools/op3t-mkboot.sh KERNEL STOCK_BOOT.img [profile]   -> shim/out/op3t-boot.img
+#
+# profile "safe" (default, first boots): no GPU, no Wi-Fi, no DDR re-clock,
+#   so the first boots only exercise what the 3T port changed (display, touch,
+#   keys, UFS, pstore). iOS renders on the CPU.
+# profile "gpu": adds the Adreno 530 blobs from the phone and sweetgpu/sweetgl
+#   (needs /usr/lib/sweetgl.dylib in the root, built on macOS).
+# Boot it with: fastboot boot shim/out/op3t-boot.img  (nothing is flashed)
+set -euo pipefail
+kernel=$(realpath "$1") stock=$(realpath "$2") profile=${3:-safe}
+cd "$(dirname "$0")/.."
+FW=$(realpath ../research/fw)
+O=research/op3t-boot
+mkdir -p "$O"
+
+python3 -I tools/mkadt.py "$O/op3t.adt" --op3t
+
+ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=0 rd=ufsroot0 unentitled_ios_sim_launch=1"
+ARGS+=" ignition_level=1 wdt_test=no_user_checkin ufsrw=1 rootrw=1 launchd_unsecure_cache=1 wdt=-1"
+ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=backboardd cs_enforcement_disable=1 sweetprof=-"
+blobs=()
+if [[ $profile == gpu ]]; then
+	# CP microcode without the 4-byte version header (README step 3)
+	tail -c +5 "$FW/gpu/a530_pm4.fw" > "$O/pm4.bin"
+	tail -c +5 "$FW/gpu/a530_pfp.fw" > "$O/pfp.bin"
+	blobs+=(--blob GPU-PM4="$O/pm4.bin" --blob GPU-PFP="$O/pfp.bin"
+		--blob GPU-ZAP-MDT="$FW/gpu/a530_zap.mdt" --blob GPU-ZAP-SEG="$FW/gpu/a530_zap.b02")
+	ARGS+=" sweetgpu=8 sweetgpuclk=600 sweetenv=backboardd:DYLD_INSERT_LIBRARIES=/usr/lib/sweetgl.dylib"
+fi
+(( ${#ARGS} <= 607 )) || { echo "boot-args ${#ARGS} bytes > 607: XNU truncates them" >&2; exit 1; }
+echo "boot-args (${#ARGS} bytes): $ARGS"
+
+python3 -I tools/mkpayload.py "$kernel" "$O/op3t.adt" "$O/payload" --cmdline "$ARGS" "${blobs[@]}"
+size=$(stat -c %s "$O/payload")
+# Measured on the 3T: LK runs us at 0x40080000 with the DTB at 0x42000000.
+(( size < 0x1f00000 )) || { echo "payload $size bytes does not fit below the DTB" >&2; exit 1; }
+WDT_SECS=0 shim/build-op3t.sh "$stock" "$O/payload"
+sha256sum shim/out/op3t-boot.img
