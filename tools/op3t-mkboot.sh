@@ -26,7 +26,7 @@ python3 -I tools/mkadt.py "$O/op3t.adt" --op3t
 ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=${SWEETUSB:-2} rd=ufsroot0 unentitled_ios_sim_launch=1"
 ARGS+=" ignition_level=1 wdt_test=no_user_checkin ufsrw=1 rootrw=1 launchd_unsecure_cache=1 wdt=-1"
 ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=backboardd cs_enforcement_disable=1 sweetprof=-"
-ARGS+=" sweetscreen=${SWEETSCREEN:-2}"
+ARGS+=" sweetscreen=${SWEETSCREEN:-4}"
 blobs=()
 if [[ ${WIFI:-1} == 1 ]]; then
 	# QCA6174 on PCIe, same wiring as the Pixel 1 (stock 3T DT: rome_vreg PM8994
