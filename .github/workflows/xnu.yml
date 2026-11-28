@@ -51,6 +51,12 @@ jobs:
           # libfirehose_kernel is built arm64e-only; the SWEET kernel is plain arm64
           sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64e arm64" VALID_ARCHS="x86_64 arm64e arm64"/' dxb/build.sh
           grep -c 'VALID_ARCHS="x86_64 arm64e arm64"' dxb/build.sh
+          # Kryo (MSM8996) is ARMv8.0: Xcode 16 builds the arm64 slice of
+          # libfirehose_kernel for a newer Apple CPU and emits LSE atomics
+          # (ldadd/swp/cas), which panic on the first log flush. Give that
+          # slice -mcpu=kryo like the kernel (MACHINE_FLAGS_ARM64_SWEET).
+          perl -pi -e 's/(VALID_ARCHS="x86_64 arm64e arm64")/$1 OTHER_CFLAGS="\\\$(inherited) -Xarch_arm64 -mcpu=kryo"/' dxb/build.sh
+          grep -n 'OTHER_CFLAGS=' dxb/build.sh
           ls dxb/patches
 
       - name: Deps
@@ -115,6 +121,12 @@ jobs:
           cp -R dxb/fakeroot/System/Library/Kernels/. out/ 2>/dev/null || true
           ls -la out
           (cd out && shasum -a 256 kernel.* > SHA256SUMS) || true
+
+      - name: Check ARMv8.0 (no LSE atomics)
+        run: |
+          # K256 is SHA-256 constant data that disassembles as random insns.
+          xcrun llvm-objdump -d --no-show-raw-insn --mattr=+lse out/kernel.development.sweet |
+            awk '/^[0-9a-f]+ <.*>:$/{fn=$2} /\t(ldadd|ldclr|ldeor|ldset|ldsmax|ldsmin|ldumax|ldumin|swp|cas|casp|stadd|stclr|steor|stset|stsmax|stsmin|stumax|stumin)[a-z]*\t/ && fn!="<K256>:"{print fn; n++} END{print n+0 " LSE instructions"; exit (n>0)}'
 
       - uses: actions/upload-artifact@v4
         if: always()
