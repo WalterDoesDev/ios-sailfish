@@ -23,6 +23,11 @@ static inline void wr32(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; 
 
 static void __attribute__((noreturn)) psci_reset(void)
 {
+#if defined(OP3T)
+	/* IMEM restart_reason (stock DT imem@66bf000 + 0x65c): LK stays in
+	 * fastboot, so the pstore log survives for TWRP to read. */
+	*(volatile uint32_t *)0x066bf65cUL = 0x77665500U;
+#endif
 	register uint64_t x0 __asm__("x0") = PSCI_SYSTEM_RESET;
 	__asm__ volatile("dsb sy; smc #0" : "+r"(x0) : : "memory");
 	for (;;)
@@ -44,6 +49,31 @@ static void delay_ms(unsigned ms)
  */
 #define TAGS_ADDR	0x82600000UL	/* where LK puts the DTB */
 
+#if defined(OP3T)
+/*
+ * OnePlus LK is CAF's, not Google's: do not assume its DTB address. Bound the
+ * payload by the DTB LK actually passed when it lies above us, and find the
+ * splash buffer from the MDP pipes (MDP 0x900000: VIG0 +0x5000, RGB0
+ * +0x15000, DMA0 +0x25000; SSPP SRC0_ADDR +0x14, SRC_YSTRIDE0 +0x24).
+ */
+extern volatile uint32_t *con_fb;
+static void op3t_find_fb(void)
+{
+	static const uintptr_t pipes[3] = {0x905000UL, 0x915000UL, 0x925000UL};
+	for (int i = 0; i < 3; i++) {
+		uint32_t a = rd32(pipes[i] + 0x14), ys = rd32(pipes[i] + 0x24);
+		plog_hex("MDP pipe", pipes[i]);
+		plog_hex("  SRC0_ADDR", a);
+		plog_hex("  YSTRIDE0", ys);
+		if (a >= 0x80000000U && (ys & 0xffffU) == FB_STRIDE && (uintptr_t)con_fb != a) {
+			plog_hex("con_fb moved to", a);
+			con_fb = (volatile uint32_t *)(uintptr_t)a;
+			break;
+		}
+	}
+}
+#endif
+
 extern char _end[];
 
 void shim_main(uint64_t dtb)
@@ -59,9 +89,20 @@ void shim_main(uint64_t dtb)
 	plog_hex("WDT_BITE", wdt_bite);
 	plog_hex("DTB", dtb);
 	plog_hex("PAYLOAD", (uintptr_t)_end);
+#if defined(OP3T)
+	op3t_find_fb();
+	uint64_t payload_end = (dtb > (uintptr_t)_end) ? dtb : TAGS_ADDR;
+	plog_hex("PAYLOAD END", payload_end);
+#else
+	uint64_t payload_end = TAGS_ADDR;
+#endif
 
 	con_clear(0);
+#if defined(OP3T)
+	con_str("SHIM", "oneplus 3t loader");
+#else
 	con_str("SHIM", "pixel1 (sailfish) loader");
+#endif
 	con_skip();
 	/*
 	 * Re-arm the watchdog for the kernel (bite WDT_SECS after this): a hang
@@ -76,7 +117,7 @@ void shim_main(uint64_t dtb)
 	wr32(APSS_WDT + WDT_RST, 1);
 	wr32(APSS_WDT + WDT_EN, 1);
 #endif
-	const char *why = loader_boot_rd((uintptr_t)_end, TAGS_ADDR);
+	const char *why = loader_boot_rd((uintptr_t)_end, payload_end);
 	plog_str("LOADER: ");
 	plog_str(why);
 	plog_str("\n");

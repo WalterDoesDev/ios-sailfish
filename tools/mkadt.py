@@ -2,7 +2,7 @@
 """Build the minimal Apple Device Tree that the SWEET xnu needs to boot.
 
 Only what the early boot path actually reads (see NOTES.md); every MMIO
-address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem] [--pixel1]
+address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem] [--pixel1] [--op3t]
 --pixel1: Google Pixel 1 (sailfish, MSM8996) presented as an iPhone 8 instead.
 """
 import hashlib, os, struct, sys
@@ -309,8 +309,18 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
     ], [chosen, defaults, cpus, arm_io, fbcon, buttons] + product + ([] if qemu else [ufs]))
 
 
+# OnePlus 3T (MSM8996 Pro): same SoC blocks as the Pixel 1; the panel is a
+# Samsung S6E3FA5 1080x1920 command-mode panel on the same MDP CTL0 path. The
+# splash buffer was measured from the shim (MDP VIG0 SRC0_ADDR 0x83400000,
+# YSTRIDE 0xca8; stock DT cont_splash_mem 0x83401000 + 0x23ff000). RAM is
+# contiguous 0xac200000-0x1bd8bffff, so the Pixel's upper-bank window fits.
+OP3T = dict(fb=0x83400000, fb_size=0x2400000)
+
 if __name__ == '__main__':
-    root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv, pixel1='--pixel1' in sys.argv)
+    if '--op3t' in sys.argv:
+        PIXEL1.update(OP3T)
+    root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv,
+                 pixel1='--pixel1' in sys.argv or '--op3t' in sys.argv)
     blob = adt.serialize(root)
     open(sys.argv[1], 'wb').write(blob)
     if '--dump' in sys.argv:

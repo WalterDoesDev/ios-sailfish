@@ -7,8 +7,15 @@
  */
 #include "pstore.h"
 
+#if defined(OP3T)
+/* OnePlus 3T stock DT: ramoops 2 MiB at 0xac000000, record-size 128K (4
+ * dump records = 512K), then console-size 1 MiB. */
+#define PRZ_BASE	0xac080000UL
+#define PRZ_DATA_MAX	(0x100000UL - 12)
+#else
 #define PRZ_BASE	0x83540000UL
 #define PRZ_DATA_MAX	(0x80000UL - 12)
+#endif
 #define PRZ_SIG		0x43474244U	/* "DBGC" */
 
 #define PRZ_W(off)	(*(volatile uint32_t *)(PRZ_BASE + (off)))

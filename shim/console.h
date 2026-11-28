@@ -1,7 +1,14 @@
 #pragma once
 #include <stdint.h>
 
-#ifdef PIXEL1
+#if defined(OP3T)
+/* OnePlus 3T: stock DT cont_splash_mem@83401000; pixel.c re-reads the MDP
+ * pipe SRC0_ADDR at boot and moves con_fb there if the bootloader used another. */
+#define FB_BASE		0x83400000UL	/* measured: MDP VIG0 SRC0_ADDR on OP3T */
+#define FB_W		1080
+#define FB_H		1920
+#define FB_BPP		3		/* RGB888, 1080 x 3 stride */
+#elif defined(PIXEL1)
 #define FB_BASE		0xc0001000UL	/* cont_splash_mem = MDP VIG0 SRC0_ADDR */
 #define FB_W		1080
 #define FB_H		1920
