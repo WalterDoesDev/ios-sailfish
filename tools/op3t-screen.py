@@ -88,20 +88,32 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
 s.bind(('0.0.0.0', 5141))
 print(f'listening on UDP 5141; view http://127.0.0.1:8765/  (PNG: {PNG})', flush=True)
-cur, rows, w, h, got, last_print = None, None, 0, 0, 0, 0.0
+# One persistent canvas: the phone drops rows when its USB TX ring is full, so
+# a single frame is rarely complete. Rows update as they arrive (missing rows
+# keep their last content) and the PNG is rewritten every 0.5 s.
+s.settimeout(0.5)
+rows, w, h, cur, fresh, last_png, last_print = None, 0, 0, None, 0, 0.0, 0.0
 while True:
-    d, _ = s.recvfrom(65535)
-    if len(d) < 16 or d[:4] != b'SCRN':
-        continue
-    frame, row, nrows, width, _ = struct.unpack_from('<IHHHH', d, 4)
-    if frame != cur:
-        if rows is not None and got > h // 2:
-            write_png(PNG, w, h, rows)
-            if time.time() - last_print > 5:
-                print(f'{time.strftime("%T")} frame {cur}: {got}/{h} rows', flush=True)
-                last_print = time.time()
-        cur, w, h, got = frame, width, nrows, 0
-        rows = [None] * h
-    if row < h and rows[row] is None and len(d) >= 16 + 2 * w:
-        rows[row] = d[16:16 + 2 * w]
-        got += 1
+    try:
+        d, _ = s.recvfrom(65535)
+    except socket.timeout:
+        d = b''
+    if len(d) >= 16 and d[:4] == b'SCRN':
+        frame, row, nrows, width, _ = struct.unpack_from('<IHHHH', d, 4)
+        if rows is None or (width, nrows) != (w, h):
+            w, h = width, nrows
+            rows = [None] * h
+        if frame != cur:
+            cur = frame
+        if row < h and len(d) >= 16 + 2 * w:
+            rows[row] = d[16:16 + 2 * w]
+            fresh += 1
+    now = time.time()
+    if rows is not None and fresh and now - last_png >= 0.5:
+        write_png(PNG, w, h, rows)
+        last_png = now
+        if now - last_print > 10:
+            have = sum(r is not None for r in rows)
+            print(f'{time.strftime("%T")} frame {cur}: canvas {have}/{h} rows, {fresh} new rows', flush=True)
+            last_print = now
+        fresh = 0
