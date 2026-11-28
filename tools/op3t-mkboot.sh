@@ -9,6 +9,8 @@
 #   keys, UFS, pstore). iOS renders on the CPU.
 # profile "gpu": adds the Adreno 530 blobs from the phone and sweetgpu/sweetgl
 #   (needs /usr/lib/sweetgl.dylib in the root, built on macOS).
+# Live kernel log over USB Ethernet (sweetusb=2, patch 0185): run tools/sweet-usbnet.sh
+# on the PC after fastboot boot; SWEETUSB=0 turns it off.
 # Boot it with: fastboot boot shim/out/op3t-boot.img  (nothing is flashed)
 set -euo pipefail
 kernel=$(realpath "$1") stock=$(realpath "$2") profile=${3:-safe}
@@ -19,7 +21,7 @@ mkdir -p "$O"
 
 python3 -I tools/mkadt.py "$O/op3t.adt" --op3t
 
-ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=0 rd=ufsroot0 unentitled_ios_sim_launch=1"
+ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=${SWEETUSB:-2} rd=ufsroot0 unentitled_ios_sim_launch=1"
 ARGS+=" ignition_level=1 wdt_test=no_user_checkin ufsrw=1 rootrw=1 launchd_unsecure_cache=1 wdt=-1"
 ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=backboardd cs_enforcement_disable=1 sweetprof=-"
 blobs=()
