@@ -1,0 +1,30 @@
+diff --git a/bsd/dev/sweet_usb.c b/bsd/dev/sweet_usb.c
+index 31b365c..d33f97f 100644
+--- a/bsd/dev/sweet_usb.c
++++ b/bsd/dev/sweet_usb.c
+@@ -953,8 +953,16 @@ ud_screen_thread(void *arg __unused, wait_result_t wr __unused)
+ 		}
+ 		tries_left = 0;
+ 		frame++;
+-		bool full = (frame % 10u) == 1u;       /* periodic full frame heals losses */
++		/*
++		 * OP3T 0191: the polled CDC-ECM path moves ~390 frames/s; faster
++		 * sends are accepted by sock_send and then dropped from the ifnet
++		 * queue, so rows the PC never got were marked sent. Pace to one row
++		 * per 3 ms and resend a rolling band of 32 rows each frame instead of
++		 * a burst full frame (any loss heals within SCR_OH / 32 frames).
++		 */
++		uint32_t band = (frame * 32u) % SCR_OH;
+ 		for (uint32_t row = 0; row < SCR_OH; row++) {
++			bool full = row >= band && row < band + 32u;
+ 			memcpy(pkt + 16, snap + (size_t)row * SCR_OW * 2u, SCR_OW * 2u);
+ 			uint32_t sum = 2166136261u;     /* FNV-1a over the row */
+ 			for (uint32_t k = 16; k < sizeof(pkt); k++) {
+@@ -985,6 +993,7 @@ ud_screen_thread(void *arg __unused, wait_result_t wr __unused)
+ 				ud_sleep_ms(2);
+ 			}
+ 			rowsum[row] = (err == 0) ? sum : 0;
++			ud_sleep_ms(3);                 /* stay under the link's real rate */
+ 		}
+ 	}
+ }
