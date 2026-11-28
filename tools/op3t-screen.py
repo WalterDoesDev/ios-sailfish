@@ -5,9 +5,12 @@ The phone sends its scanout buffer, halved to 540x960 RGB565, one row per UDP
 datagram to 192.168.7.1:5141:
     "SCRN" | u32 frame | u16 row | u16 rows | u16 width | u16 0 | width*2 bytes
 This rebuilds frames, writes OUT_DIR/latest.png (atomically) for each frame,
-and serves http://127.0.0.1:8765/ — a page that reloads the image twice a second.
+and serves http://HOST:8765/ — a page that reloads the image twice a second.
 
-    python3 -I tools/op3t-screen.py [OUT_DIR]          (default logs/screen)
+    python3 -I tools/op3t-screen.py [--host ADDR] [OUT_DIR]   (defaults 0.0.0.0, logs/screen)
+
+The page has no login: on 0.0.0.0 anyone on your network can view the phone's
+screen. Use --host 127.0.0.1 to keep it on this PC.
 
 Needs the USB Ethernet link up (tools/op3t-usblog.sh sets 192.168.7.1) and, with
 ufw active: sudo ufw allow in on enp14s0u2 from 192.168.7.2 to any port 5141 proto udp
@@ -21,7 +24,13 @@ import threading
 import time
 import zlib
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else 'logs/screen'
+args = sys.argv[1:]
+HOST = '0.0.0.0'
+if '--host' in args:
+    i = args.index('--host')
+    HOST = args[i + 1]
+    del args[i:i + 2]
+OUT = args[0] if args else 'logs/screen'
 os.makedirs(OUT, exist_ok=True)
 PNG = os.path.join(OUT, 'latest.png')
 
@@ -80,14 +89,14 @@ class H(http.server.BaseHTTPRequestHandler):
 
 
 def serve():
-    http.server.ThreadingHTTPServer(('127.0.0.1', 8765), H).serve_forever()
+    http.server.ThreadingHTTPServer((HOST, 8765), H).serve_forever()
 
 
 threading.Thread(target=serve, daemon=True).start()
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
 s.bind(('0.0.0.0', 5141))
-print(f'listening on UDP 5141; view http://127.0.0.1:8765/  (PNG: {PNG})', flush=True)
+print(f'listening on UDP 5141; view http://{HOST}:8765/  (PNG: {PNG})', flush=True)
 # One persistent canvas: the phone drops rows when its USB TX ring is full, so
 # a single frame is rarely complete. Rows update as they arrive (missing rows
 # keep their last content) and the PNG is rewritten every 0.5 s.
