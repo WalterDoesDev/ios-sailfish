@@ -97,32 +97,36 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
 s.bind(('0.0.0.0', 5141))
 print(f'listening on UDP 5141; view http://{HOST}:8765/  (PNG: {PNG})', flush=True)
-# One persistent canvas: the phone drops rows when its USB TX ring is full, so
-# a single frame is rarely complete. Rows update as they arrive (missing rows
-# keep their last content) and the PNG is rewritten every 0.5 s.
-s.settimeout(0.5)
+# One persistent canvas. The kernel (0189) sends only rows that changed, so
+# when a new frame number starts, the canvas holds the whole previous frame:
+# publish the PNG only then, never mid-frame (a timer write mixes two frames).
+# A frame whose rows never all arrive is still published after 1 s.
+s.settimeout(0.25)
 rows, w, h, cur, fresh, last_png, last_print = None, 0, 0, None, 0, 0.0, 0.0
 while True:
     try:
         d, _ = s.recvfrom(65535)
     except socket.timeout:
         d = b''
+    now = time.time()
     if len(d) >= 16 and d[:4] == b'SCRN':
         frame, row, nrows, width, _ = struct.unpack_from('<IHHHH', d, 4)
         if rows is None or (width, nrows) != (w, h):
             w, h = width, nrows
             rows = [None] * h
         if frame != cur:
+            if cur is not None and fresh:
+                write_png(PNG, w, h, rows)
+                last_png = now
+                fresh = 0
             cur = frame
         if row < h and len(d) >= 16 + 2 * w:
             rows[row] = d[16:16 + 2 * w]
             fresh += 1
-    now = time.time()
-    if rows is not None and fresh and now - last_png >= 0.5:
-        write_png(PNG, w, h, rows)
+    elif rows is not None and fresh and now - last_png >= 1.0:
+        write_png(PNG, w, h, rows)          # quiet link: flush the last frame
         last_png = now
-        if now - last_print > 10:
-            have = sum(r is not None for r in rows)
-            print(f'{time.strftime("%T")} frame {cur}: canvas {have}/{h} rows, {fresh} new rows', flush=True)
-            last_print = now
         fresh = 0
+    if rows is not None and now - last_print > 10:
+        print(f'{time.strftime("%T")} frame {cur}: canvas {sum(r is not None for r in rows)}/{h} rows', flush=True)
+        last_print = now
