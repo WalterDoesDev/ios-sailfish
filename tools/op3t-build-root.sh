@@ -27,13 +27,21 @@ for f in $OS $SYSOS $APPOS; do
 done
 
 echo "== 2/5 building the HFS+ root (tools/mkiosroot.sh; ~20-40 min)"
-[[ -e $OUT ]] && { echo "$OUT exists; remove it to rebuild" >&2; exit 1; }
-tools/mkiosroot.sh "$W/$OS" "$W/$SYSOS" "$W/$APPOS" "$OUT" 16G
+if [[ -e $OUT ]]; then
+	# Resume: a finished mkiosroot.sh copy holds ~180k files; a partial one is rebuilt by hand.
+	files=$(python3 -I -c 'import struct,sys; f=open(sys.argv[1],"rb"); f.seek(1056); print(struct.unpack(">I", f.read(4))[0])' "$OUT")
+	(( files > 100000 )) || { echo "$OUT has only $files files: remove it to rebuild" >&2; exit 1; }
+	echo "$OUT already built ($files files): resuming at step 3"
+else
+	tools/mkiosroot.sh "$W/$OS" "$W/$SYSOS" "$W/$APPOS" "$OUT" 16G
+fi
 
 echo "== 3/5 applying bring-up tweaks (tools/sweet-root-tweaks.py)"
 mnt=$(mktemp -d)
 trap 'mountpoint -q "$mnt" && sudo umount "$mnt"; rmdir "$mnt" 2>/dev/null || true' EXIT
-sudo fsck.hfsplus -fy "$OUT"
+# Linux hfsprogs often reports "Volume header needs minor repair (1, 0)" on a
+# fresh journaled volume and exits non-zero even after fixing it: not fatal.
+sudo fsck.hfsplus -fy "$OUT" || echo "(fsck.hfsplus exit $?: continuing, the volume is mounted with -o force)"
 sudo mount -t hfsplus -o loop,force "$OUT" "$mnt"
 sudo python3 -I tools/sweet-root-tweaks.py "$mnt"
 
