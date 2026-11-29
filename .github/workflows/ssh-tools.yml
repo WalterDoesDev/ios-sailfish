@@ -24,7 +24,7 @@ jobs:
     steps:
       - name: Toolchain
         run: |
-          brew install autoconf automake libtool
+          brew install autoconf automake libtool gnu-sed
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | head -1)
           sudo xcode-select -s "$XC"
           SDK=$(xcrun -sdk iphoneos --show-sdk-path)
@@ -78,6 +78,8 @@ jobs:
       - name: toybox
         continue-on-error: true
         run: |
+          # toybox's scripts use GNU sed -i; macOS sed rejects it
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
           cd toybox
           # Applet list from a macOS build of the same config (iOS binaries cannot run here).
           make macos_defconfig
@@ -92,11 +94,13 @@ jobs:
       - name: Sign and collect
         run: |
           cd out
+          # toybox is optional: sign and list only what was built
+          files=""
           for f in dash dropbear dropbearkey scp toybox; do
-            [ -f "$f" ] && codesign -f -s - "$f"
+            if [ -f "$f" ]; then codesign -f -s - "$f"; files="$files $f"; fi
           done
           ls -la
-          shasum -a 256 dash dropbear dropbearkey scp toybox 2>/dev/null > SHA256SUMS
+          shasum -a 256 $files > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@v4
