@@ -51,11 +51,13 @@ if [[ ${WIFI:-1} == 1 ]]; then
 	ARGS+=" sailfishwlan=1"
 fi
 if [[ $profile == gpu ]]; then
+	# Zap shader: the 3T (MSM8996 Pro) DT loads a530_zap-pro; TZ rejects the
+	# plain a530_zap metadata (PAS init_image -> -1). Same code segment.
 	# CP microcode without the 4-byte version header (README step 3)
 	tail -c +5 "$FW/gpu/a530_pm4.fw" > "$O/pm4.bin"
 	tail -c +5 "$FW/gpu/a530_pfp.fw" > "$O/pfp.bin"
 	blobs+=(--blob GPU-PM4="$O/pm4.bin" --blob GPU-PFP="$O/pfp.bin"
-		--blob GPU-ZAP-MDT="$FW/gpu/a530_zap.mdt" --blob GPU-ZAP-SEG="$FW/gpu/a530_zap.b02")
+		--blob GPU-ZAP-MDT="$FW/gpu/a530_zap-pro.mdt" --blob GPU-ZAP-SEG="$FW/gpu/a530_zap-pro.b02")
 	ARGS+=" sweetgpu=8 sweetgpuclk=600 sweetenv=backboardd:DYLD_INSERT_LIBRARIES=/usr/lib/sweetgl.dylib"
 fi
 (( ${#ARGS} <= 607 )) || { echo "boot-args ${#ARGS} bytes > 607: XNU truncates them" >&2; exit 1; }
