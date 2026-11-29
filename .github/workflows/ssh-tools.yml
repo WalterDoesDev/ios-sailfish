@@ -62,9 +62,10 @@ jobs:
           #define DROPBEAR_SFTPSERVER 0
           /* needs setresgid(), which Darwin/iOS does not have */
           #define DROPBEAR_SVR_DROP_PRIVS 0
-          /* single-user server: it runs as root and only root logs in (also
-           * required for forwarding when DROP_PRIVS is off) */
-          #define DROPBEAR_SVR_MULTIUSER 0
+          /* Without DROP_PRIVS, Dropbear forbids Unix-socket stream forwarding;
+           * TCP port forwarding (-L/-R) is unaffected. (Non-multiuser mode is no
+           * option: it insists on a kernel without users, getgroups() == ENOSYS.) */
+          #define DROPBEAR_SVR_LOCALSTREAMFWD 0
           #define DEFAULT_PATH "/usr/bin:/bin:/usr/sbin:/sbin"
           #define DEFAULT_ROOT_PATH "/usr/sbin:/usr/bin:/sbin:/bin"
           EOF
