@@ -1,0 +1,18 @@
+diff --git a/iokit/Kernel/arm/SweetUSBEthernet.cpp b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+index 7789218..d2f9d01 100644
+--- a/iokit/Kernel/arm/SweetUSBEthernet.cpp
++++ b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+@@ -99,6 +99,13 @@ IOReturn
+ SweetUSBEthernet::enable(IONetworkInterface *netif __unused)
+ {
+ 	IOLog("SWEET USBETH: enabled by the network stack (ifnet %p)\n", fNetif ? (void *)fNetif->getIfnet() : NULL);
++	/*
++	 * OP3T 0197: report the link again now. attach() set it before
++	 * attachInterface(), so before the ifnet existed: the link-on event went
++	 * nowhere, iOS kept the link down and never started DHCP (boot 12:
++	 * Settings > Ethernet with a blank address, 0 frames sent).
++	 */
++	setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, fMedium, USBETH_SPEED);
+ 	return kIOReturnSuccess;
+ }
+ 
