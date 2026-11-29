@@ -71,7 +71,10 @@ jobs:
         run: sh tools/sweetgl/mesa-setup.sh
 
       - name: Build sweetgl.dylib
-        run: sh tools/sweetgl/build.sh
+        run: |
+          # build.sh writes out/bridge.nm before its own mkdir -p out
+          mkdir -p tools/sweetgl/out
+          sh tools/sweetgl/build.sh
 
       - name: Collect
         run: |
