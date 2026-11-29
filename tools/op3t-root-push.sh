@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copy the changed 1 MiB chunks of research/ios16-root.img (listed by
 # tools/op3t-root-install.sh) into the phone's userdata, from TWRP over adb,
-# then check each chunk on the phone. Needs the phone in TWRP with /data and
+# then check each chunk on the phone. Refuses if the phone has diverged from
+# the image (iOS ran read-write since the last full write). Needs the phone in TWRP with /data and
 # /sdcard unmounted (this script unmounts them).
 #
 #   tools/op3t-root-push.sh
@@ -12,8 +13,23 @@ LIST=research/root-changed-chunks.txt
 BLK=/dev/block/bootdevice/by-name/userdata
 [[ -s $LIST ]] || { echo "nothing listed in $LIST" >&2; exit 1; }
 adb get-state 2>/dev/null | grep -q recovery || { echo "phone is not in TWRP" >&2; exit 1; }
-adb shell 'umount /data 2>/dev/null; umount /sdcard 2>/dev/null; grep -c "$(readlink -f '"$BLK"')" /proc/mounts' | grep -qx 0 ||
-	{ echo "userdata is still mounted on the phone" >&2; exit 1; }
+# grep -c exits 1 when it counts 0 (pipefail would read that as a failure): test the number.
+mounted=$(adb shell 'umount /data 2>/dev/null; umount /sdcard 2>/dev/null; grep -c "$(readlink -f '"$BLK"')" /proc/mounts; true' | tr -d '\r')
+[[ $mounted == 0 ]] || { echo "userdata is still mounted on the phone ($mounted mounts)" >&2; exit 1; }
+# Safe only while the phone still holds the image's "before" state: once iOS
+# has run read-write it writes its own metadata and files, and stale chunks
+# from the PC image would corrupt the volume. Refuse unless every listed chunk
+# on the phone matches research/.chunks-before.
+stale=0
+while read -r c; do
+	r=$(adb shell "dd if=$BLK bs=1048576 skip=$c count=1 2>/dev/null | sha1sum" </dev/null | cut -c1-40)
+	[[ $r == "$(sed -n "$((c + 1))p" research/.chunks-before)" ]] || stale=$((stale + 1))
+done < "$LIST"
+if (( stale )); then
+	echo "refusing: $stale chunk(s) on the phone differ from the image's before-state (iOS has written" >&2
+	echo "to the root since it was flashed). Rewrite the whole image instead." >&2
+	exit 1
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 n=0
