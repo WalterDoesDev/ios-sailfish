@@ -1,0 +1,163 @@
+diff --git a/bsd/dev/sweet_usb.c b/bsd/dev/sweet_usb.c
+index 0ae3ba7..9168958 100644
+--- a/bsd/dev/sweet_usb.c
++++ b/bsd/dev/sweet_usb.c
+@@ -585,6 +585,23 @@ ud_tx_kick_locked(void)
+ 	}
+ }
+ 
++/* OP3T 0196: queue a whole frame; false (mbuf freed) if the queue is full. */
++static bool
++ud_tx_raw(mbuf_t m)
++{
++	lck_mtx_lock(ud.lock);
++	if (ud.txq_count == UD_TXQ || !ud.configured) {
++		lck_mtx_unlock(ud.lock);
++		mbuf_freem(m);
++		return false;
++	}
++	ud.txq[(ud.txq_head + ud.txq_count) % UD_TXQ] = m;
++	ud.txq_count++;
++	ud_tx_kick_locked();
++	lck_mtx_unlock(ud.lock);
++	return true;
++}
++
+ /* OP3T 0193: frames from SweetUSBEthernet::outputPacket (takes the mbuf). */
+ void
+ sweet_usbeth_output(mbuf_t m)
+@@ -873,6 +890,61 @@ ud_thread(void *arg __unused, wait_result_t wr __unused)
+ extern uint32_t sweet_log_copy(uint64_t *pos, char *out, uint32_t max);
+ extern uint64_t sweet_log_position(void);
+ 
++/*
++ * OP3T 0196: with sweetusbnet=1 there is no IP on the link until iOS has
++ * named the IOKit interface and DHCP has run, and boots 9-12 died or hung
++ * before that, leaving no log. Build the UDP datagram by hand (Ethernet,
++ * IPv4 192.168.7.2 -> 192.168.7.1, UDP 5140 -> 5140, no UDP checksum) and
++ * queue it on the gadget directly: no ifnet, address or ARP needed.
++ */
++static const uint8_t ud_host_mac[ETHER_ADDR_LEN] = { 0x02, 0x00, 0x5e, 0x77, 0xee, 0x01 };
++
++static bool
++ud_log_raw(const char *data, uint32_t len)
++{
++	uint32_t ip_len = 20u + 8u + len, frame = ETHER_HDR_LEN + ip_len;
++	static uint16_t ip_id;
++	mbuf_t m = NULL;
++	if (mbuf_gethdr(MBUF_DONTWAIT, MBUF_TYPE_DATA, &m) != 0) {
++		return false;
++	}
++	if (mbuf_mclget(MBUF_DONTWAIT, MBUF_TYPE_DATA, &m) != 0 || !(mbuf_flags(m) & MBUF_EXT) ||
++	    mbuf_maxlen(m) < frame) {
++		mbuf_freem(m);
++		return false;
++	}
++	uint8_t *f = (uint8_t *)mbuf_data(m);
++	memcpy(f, ud_host_mac, ETHER_ADDR_LEN);
++	memcpy(f + 6, ud_phone_mac, ETHER_ADDR_LEN);
++	f[12] = 0x08; f[13] = 0x00;                     /* IPv4 */
++	uint8_t *ip = f + ETHER_HDR_LEN;
++	bzero(ip, 28);
++	ip[0] = 0x45;
++	ip[2] = (uint8_t)(ip_len >> 8); ip[3] = (uint8_t)ip_len;
++	ip_id++;
++	ip[4] = (uint8_t)(ip_id >> 8); ip[5] = (uint8_t)ip_id;
++	ip[8] = 64; ip[9] = 17;                         /* TTL, UDP */
++	ip[12] = 192; ip[13] = 168; ip[14] = 7; ip[15] = 2;
++	ip[16] = 192; ip[17] = 168; ip[18] = 7; ip[19] = 1;
++	uint32_t sum = 0;
++	for (int i = 0; i < 20; i += 2) {
++		sum += (uint32_t)(ip[i] << 8 | ip[i + 1]);
++	}
++	while (sum >> 16) {
++		sum = (sum & 0xffffu) + (sum >> 16);
++	}
++	sum = ~sum & 0xffffu;
++	ip[10] = (uint8_t)(sum >> 8); ip[11] = (uint8_t)sum;
++	uint8_t *udp = ip + 20;
++	udp[0] = 0x14; udp[1] = 0x14;                   /* 5140 */
++	udp[2] = 0x14; udp[3] = 0x14;
++	udp[4] = (uint8_t)((8u + len) >> 8); udp[5] = (uint8_t)(8u + len);
++	memcpy(udp + 8, data, len);
++	mbuf_setlen(m, frame);
++	mbuf_pkthdr_setlen(m, frame);
++	return ud_tx_raw(m);
++}
++
+ static void
+ ud_log_thread(void *arg __unused, wait_result_t wr __unused)
+ {
+@@ -892,12 +964,22 @@ ud_log_thread(void *arg __unused, wait_result_t wr __unused)
+ 		if (!ud.configured) {
+ 			continue;
+ 		}
++		uint32_t n;
++		uint64_t next = pos;
++		if (ud.iokit_wanted) {
++			/* OP3T 0196: raw frames, independent of the network stack. */
++			while ((n = sweet_log_copy(&next, chunk, sizeof(chunk))) > 0) {
++				if (!ud_log_raw(chunk, n)) {
++					break;
++				}
++				pos = next;
++			}
++			continue;
++		}
+ 		if (so == NULL && sock_socket(PF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, NULL, &so) != 0) {
+ 			so = NULL;
+ 			continue;
+ 		}
+-		uint32_t n;
+-		uint64_t next = pos;
+ 		/* OP3T: advance only after a send succeeds, so the boot backlog is
+ 		 * kept until the PC side has 192.168.7.1 (ARP fails before that). */
+ 		while ((n = sweet_log_copy(&next, chunk, sizeof(chunk))) > 0) {
+diff --git a/iokit/Kernel/arm/SweetUSBEthernet.cpp b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+index d5b74b8..7789218 100644
+--- a/iokit/Kernel/arm/SweetUSBEthernet.cpp
++++ b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+@@ -45,6 +45,8 @@ private:
+ 	IONetworkMedium *fMedium;
+ 	IOEthernetAddress fMac;
+ 	bool fBusy;
++	bool fSawIfnet, fSawOutput;     /* OP3T 0196: one-time progress markers */
++	uint32_t fRxDropped;
+ };
+ OSDefineMetaClassAndStructors(SweetUSBEthernet, IOEthernetController);
+ #define super IOEthernetController
+@@ -96,6 +98,7 @@ SweetUSBEthernet::getWorkLoop(void) const
+ IOReturn
+ SweetUSBEthernet::enable(IONetworkInterface *netif __unused)
+ {
++	IOLog("SWEET USBETH: enabled by the network stack (ifnet %p)\n", fNetif ? (void *)fNetif->getIfnet() : NULL);
+ 	return kIOReturnSuccess;
+ }
+ 
+@@ -115,6 +118,10 @@ SweetUSBEthernet::getHardwareAddress(IOEthernetAddress *addr)
+ UInt32
+ SweetUSBEthernet::outputPacket(mbuf_t m, void *param __unused)
+ {
++	if (!fSawOutput) {
++		fSawOutput = true;
++		IOLog("SWEET USBETH: first frame from the stack (%u bytes)\n", (unsigned)mbuf_pkthdr_len(m));
++	}
+ 	sweet_usbeth_output(m);
+ 	return kIOReturnOutputSuccess;
+ }
+@@ -174,8 +181,15 @@ void
+ SweetUSBEthernet::input(mbuf_t m)
+ {
+ 	if (fNetif && fNetif->getIfnet() != NULL) {
++		if (!fSawIfnet) {
++			fSawIfnet = true;
++			IOLog("SWEET USBETH: ifnet ready (%u frames dropped before)\n", fRxDropped);
++		}
+ 		fNetif->inputPacket(m);
+ 	} else {
++		if ((fRxDropped++ % 50u) == 0u) {
++			IOLog("SWEET USBETH: no ifnet yet, dropped %u frames\n", fRxDropped);
++		}
+ 		mbuf_freem(m);
+ 	}
+ }
