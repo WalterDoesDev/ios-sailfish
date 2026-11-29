@@ -1,0 +1,22 @@
+diff --git a/bsd/dev/sweet_perf.c b/bsd/dev/sweet_perf.c
+index 906e679..bfd151d 100644
+--- a/bsd/dev/sweet_perf.c
++++ b/bsd/dev/sweet_perf.c
+@@ -269,6 +269,17 @@ perf_clocks(void)
+ 	for (int i = 0; i < 6; i++) {
+ 		ok = ok && sweet_pmic_read(PMIC_S11, regs[i], &r[i]);
+ 	}
++	/*
++	 * OP3T 0200: with sweetgpu the GPU thread powers S2 through the same PMIC
++	 * at this moment, and S11 VSET once read back 0 ("ok"), capping the perf
++	 * cluster at 883 MHz (boot gpu3). ABL leaves S11 at 905 mV; an
++	 * implausible value is read again. Still low after that: the cap stays.
++	 */
++	for (int t = 0; t < 10 && ok && r[1] == 0x09 && r[2] == 0 && r[3] < 100; t++) {
++		delay(2000);
++		ok = sweet_pmic_read(PMIC_S11, 0x41, &r[3]);
++		printf("SWEET CLK: S11 vset re-read %d -> %#x\n", t + 1, r[3]);
++	}
+ 	printf("SWEET CLK: S11 %s type=%#x subtype=%#x range=%#x vset=%#x (%u) mode=%#x en=%#x\n",
+ 	    ok ? "ok" : "READ FAILED", r[0], r[1], r[2], r[3], r[3], r[4], r[5]);
+ 	int on = 1, turbo = 0;

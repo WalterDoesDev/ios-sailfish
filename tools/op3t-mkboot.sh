@@ -14,6 +14,8 @@
 # Screen mirror (sweetscreen=FPS, patch 0187): python3 -I tools/op3t-screen.py
 # Wi-Fi (QCA6174, sailfishwlan=1) is on; WIFI=0 turns it off.
 # USBNET=1: internet over USB (sweetusbnet=1, run tools/op3t-share-internet.sh).
+# SGLENV=VAR=VAL[,VAR=VAL]: extra backboardd environment for sweetgl (gpu profile),
+#   e.g. SGLENV=SWEETGL_TRACE=1 to trace draws and dump shaders into the log.
 # Boot it with: fastboot boot shim/out/op3t-boot.img  (nothing is flashed)
 set -euo pipefail
 kernel=$(realpath "$1") stock=$(realpath "$2") profile=${3:-safe}
@@ -58,7 +60,7 @@ if [[ $profile == gpu ]]; then
 	tail -c +5 "$FW/gpu/a530_pfp.fw" > "$O/pfp.bin"
 	blobs+=(--blob GPU-PM4="$O/pm4.bin" --blob GPU-PFP="$O/pfp.bin"
 		--blob GPU-ZAP-MDT="$FW/gpu/a530_zap-pro.mdt" --blob GPU-ZAP-SEG="$FW/gpu/a530_zap-pro.b02")
-	ARGS+=" sweetgpu=8 sweetgpuclk=600 sweetenv=backboardd:DYLD_INSERT_LIBRARIES=/usr/lib/sweetgl.dylib"
+	ARGS+=" sweetgpu=8 sweetgpuclk=600 sweetenv=backboardd:DYLD_INSERT_LIBRARIES=/usr/lib/sweetgl.dylib${SGLENV:+,$SGLENV}"
 fi
 (( ${#ARGS} <= 607 )) || { echo "boot-args ${#ARGS} bytes > 607: XNU truncates them" >&2; exit 1; }
 echo "boot-args (${#ARGS} bytes): $ARGS"
