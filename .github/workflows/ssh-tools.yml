@@ -83,11 +83,15 @@ jobs:
           export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
           cd toybox
           make macos_defconfig
+          # make.sh checks that $CC is one command: compiler path in CC, the
+          # iOS target flags (-arch, -isysroot, -miphoneos-version-min) separately.
+          TCC=${IOSCC%% *}; TFLAGS=${IOSCC#* }
+          echo "CC=$TCC"; echo "flags=$TFLAGS"
           # Some commands use Linux-only calls (readahead: posix_fadvise). Disable
           # each command whose source fails for iOS and retry; the phone lists the
           # commands it got with "toybox" itself.
           for round in $(seq 1 20); do
-            if make -j"$(sysctl -n hw.ncpu)" toybox CC="$IOSCC" HOSTCC=clang 2> build.err; then
+            if make -j"$(sysctl -n hw.ncpu)" toybox CC="$TCC" CFLAGS="$TFLAGS" LDFLAGS="$TFLAGS" HOSTCC=clang 2> build.err; then
               echo "toybox built after $((round - 1)) command(s) disabled"; break
             fi
             bad=$(grep -oE 'toys/[a-z]+/[a-z0-9_-]+\.c:[0-9]+:[0-9]+: error' build.err | head -1 |
