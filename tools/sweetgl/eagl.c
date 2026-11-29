@@ -1380,11 +1380,25 @@ validate_egl_image(struct pipe_frontend_screen *fscreen, void *image)
 	return image != NULL;
 }
 
+/*
+ * st_api_create_context calls fscreen->get_param(fscreen,
+ * ST_MANAGER_BROKEN_INVALIDATE) unconditionally: without it every first
+ * context crashed backboardd with pc 0 (OP3T boot gpu2). No quirks here.
+ */
+static int
+get_param(struct pipe_frontend_screen *fscreen, enum st_manager_param param)
+{
+	(void)fscreen;
+	(void)param;
+	return 0;
+}
+
 void
 sweetgl_image_hooks(struct pipe_frontend_screen *fscreen)
 {
 	fscreen->get_egl_image = get_egl_image;
 	fscreen->validate_egl_image = validate_egl_image;
+	fscreen->get_param = get_param;
 }
 
 static enum pipe_format
