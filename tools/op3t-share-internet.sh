@@ -62,7 +62,7 @@ ufw_rules allow "$dev"
 echo "forwarding on, NAT 192.168.7.0/24 -> $uplink, ufw rules added"
 echo "running dnsmasq on $dev (Ctrl-C to stop; then: sudo $0 stop)"
 exec dnsmasq --keep-in-foreground --log-dhcp --log-facility=- --conf-file=/dev/null \
-	--interface="$dev" --bind-interfaces --listen-address=192.168.7.1 --except-interface=lo \
+	--interface="$dev" --bind-dynamic --listen-address=192.168.7.1 --except-interface=lo \
 	--dhcp-range=192.168.7.2,192.168.7.2,255.255.255.0,12h \
 	--dhcp-host="$MAC_PHONE",192.168.7.2 \
 	--dhcp-option=option:router,192.168.7.1 \

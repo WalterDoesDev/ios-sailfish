@@ -1,0 +1,61 @@
+diff --git a/bsd/dev/sweet_usb.c b/bsd/dev/sweet_usb.c
+index 331b05f..0ae3ba7 100644
+--- a/bsd/dev/sweet_usb.c
++++ b/bsd/dev/sweet_usb.c
+@@ -240,6 +240,7 @@ static struct {
+ 	ifnet_t     ifp;
+ 	bool        iokit_wanted;   /* OP3T 0193: sweetusbnet=1, SweetUSBEthernet instead of ue0 */
+ 	bool        iokit_attached;
++	bool        iokit_attaching;  /* OP3T 0194: attach thread started */
+ 	lck_mtx_t  *lock;           /* TX ring and TX endpoint */
+ 	mbuf_t      txq[UD_TXQ];
+ 	unsigned    txq_head, txq_count;
+@@ -796,6 +797,23 @@ ud_event(uint32_t ev)
+ 	}
+ }
+ 
++/* Mach MIG declaration is not included by BSD's exported thread.h (as sweet_touch.c). */
++extern kern_return_t thread_terminate(thread_t);
++
++/* OP3T 0194: one-shot; RX switches to the IOKit interface once attached. */
++static void
++ud_iokit_attach_thread(void *arg __unused, wait_result_t wr __unused)
++{
++	bool ok = sweet_usbeth_iokit_attach(ud_phone_mac);
++	printf("SWEET USB: IOKit Ethernet attach %s\n", ok ? "done" : "FAILED");
++	if (ok) {
++		ud.iokit_attached = true;
++	} else {
++		ud.iokit_attaching = false;     /* ud_thread retries in ~1 s */
++	}
++	thread_terminate(current_thread());
++}
++
+ static void
+ ud_thread(void *arg __unused, wait_result_t wr __unused)
+ {
+@@ -823,11 +841,20 @@ ud_thread(void *arg __unused, wait_result_t wr __unused)
+ 			delay(50);
+ 			continue;
+ 		}
+-		/* OP3T 0193: attach the IOKit Ethernet interface once both the
+-		 * service has matched and the host has configured us (~1 s retry). */
+-		if (ud.iokit_wanted && !ud.iokit_attached && ud.configured && (ticks % 1000u) == 0u &&
++		/* OP3T 0193/0194: attach the IOKit Ethernet interface once both the
++		 * service has matched and the host has configured us (~1 s retry),
++		 * from its own thread: attachInterface() can block (ifnet_attach
++		 * waits for the interface's kernel threads to be scheduled), and
++		 * blocking here stops every USB event, so the link dies. */
++		if (ud.iokit_wanted && !ud.iokit_attaching && ud.configured && (ticks % 1000u) == 0u &&
+ 		    sweet_usbeth_iokit_ready()) {
+-			ud.iokit_attached = sweet_usbeth_iokit_attach(ud_phone_mac);
++			thread_t at;
++			ud.iokit_attaching = true;
++			if (kernel_thread_start(ud_iokit_attach_thread, NULL, &at) == KERN_SUCCESS) {
++				thread_deallocate(at);
++			} else {
++				ud.iokit_attaching = false;
++			}
+ 		}
+ 		if ((++ticks % 30000) == 0) {
+ 			printf("SWEET USB: ue0 rx %llu tx %llu frames\n", ud.rx_frames, ud.tx_frames);
