@@ -19,6 +19,16 @@ MAC_PHONE=02:00:5e:77:ee:02
 mode=${1:-start}
 
 usb_dev() { ip -br link | awk -v m="$MAC_PC" 'tolower($3)==m {print $1; exit}'; }
+# Our dnsmasq (left running when "start" was Ctrl-C'd in another terminal
+# keeps 192.168.7.1:53/67 and blocks the next start). Matches only this
+# script's options, never another dnsmasq on the system.
+kill_ours() {
+	local p
+	for p in $(pgrep -f 'dnsmasq .*--listen-address=192.168.7.1' || true); do
+		kill "$p" 2>/dev/null && echo "stopped old dnsmasq $p"
+	done
+	sleep 0.5
+}
 uplink=${2:-$(ip route show default | awk '{print $5; exit}')}
 
 ufw_rules() {   # $1 = allow | "delete allow"
@@ -30,6 +40,7 @@ ufw_rules() {   # $1 = allow | "delete allow"
 }
 
 if [[ $mode == stop ]]; then
+	kill_ours
 	dev=$(usb_dev); dev=${dev:-enp14s0u2}
 	nft delete table ip op3t 2>/dev/null && echo "NAT table op3t removed" || true
 	ufw_rules "delete allow" "$dev" 2>/dev/null || true
@@ -38,6 +49,7 @@ if [[ $mode == stop ]]; then
 	exit 0
 fi
 
+kill_ours
 echo "uplink: $uplink"
 echo "waiting for the phone's USB Ethernet ($MAC_PC)..."
 until dev=$(usb_dev) && [[ -n $dev ]]; do sleep 0.5; done
