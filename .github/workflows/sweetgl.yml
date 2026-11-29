@@ -1,0 +1,78 @@
+name: sweetgl
+
+# sweetgl.dylib: Mesa freedreno (GLES) + the EAGL shim CoreAnimation uses, for
+# iOS 16 arm64. Needs the iPhoneOS SDK, so it builds here on macOS.
+# Mesa base: 45a949a91f09 (2026-10-03), the commit whose freedreno_bo.c,
+# freedreno/meson.build and freedreno_resource.c match the pre-image blob
+# hashes in tools/sweetgl/mesa.patch (found with git rev-parse over history).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [op3t]
+    paths:
+      - "tools/sweetgl/**"
+      - ".github/workflows/sweetgl.yml"
+
+concurrency:
+  group: sweetgl-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MESA_REPO: https://gitlab.freedesktop.org/mesa/mesa.git
+  MESA_SHA: 45a949a91f098b80b999636008e9facbd5633408
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          brew install meson ninja bison flex
+          python3 -m pip install --break-system-packages mako pyyaml packaging
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+          # The scripts expect research/xcode15/Xcode.app: point it at the
+          # oldest installed Xcode (its iPhoneOS SDK; we target iOS 16.0).
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | head -1)
+          echo "Xcode: $XC"
+          mkdir -p research/xcode15
+          ln -s "$XC" research/xcode15/Xcode.app
+          DEVELOPER_DIR="$XC/Contents/Developer" xcrun -sdk iphoneos --show-sdk-path
+
+      - name: Mesa source
+        run: |
+          git init -q research/mesa
+          git -C research/mesa fetch -q --depth 1 "$MESA_REPO" "$MESA_SHA"
+          git -C research/mesa checkout -q FETCH_HEAD
+          git -C research/mesa apply "$GITHUB_WORKSPACE/tools/sweetgl/mesa.patch"
+          git -C research/mesa log --oneline -1
+
+      - name: Cross file for this runner
+        run: |
+          # Written for the author's Mac (/Volumes/SamsungSSD/..., iPhoneOS17.5.sdk).
+          sed -i '' -e "s#/Volumes/SamsungSSD/ios-sailfish#$GITHUB_WORKSPACE#g" \
+            -e 's#iPhoneOS17\.5\.sdk#iPhoneOS.sdk#g' tools/sweetgl/ios-cross.txt
+          cat tools/sweetgl/ios-cross.txt
+
+      - name: Configure Mesa
+        run: sh tools/sweetgl/mesa-setup.sh
+
+      - name: Build sweetgl.dylib
+        run: sh tools/sweetgl/build.sh
+
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp tools/sweetgl/out/sweetgl-unpadded.dylib out/sweetgl.dylib
+          (cd out && shasum -a 256 sweetgl.dylib > SHA256SUMS)
+          file out/sweetgl.dylib
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweetgl
+          path: out/
