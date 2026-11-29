@@ -121,7 +121,9 @@ jobs:
           #include <stdio.h>
           #include <string.h>
           #include <unistd.h>
-          #include <sys/reboot.h>
+          /* the iOS SDK has no sys/reboot.h; values from xnu bsd/sys/reboot.h */
+          #define RB_AUTOBOOT 0
+          #define RB_HALT 0x08
           int reboot(int);
           int main(int argc, char **argv) {
             int how = argc > 1 && strcmp(argv[1], "-h") == 0 ? RB_HALT : RB_AUTOBOOT;
