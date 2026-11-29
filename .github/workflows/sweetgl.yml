@@ -56,10 +56,13 @@ jobs:
           # Written for the author's Mac (/Volumes/SamsungSSD/..., iPhoneOS17.5.sdk).
           sed -i '' -e "s#/Volumes/SamsungSSD/ios-sailfish#$GITHUB_WORKSPACE#g" \
             -e 's#iPhoneOS17\.5\.sdk#iPhoneOS.sdk#g' \
-            -e "s#^c_args = \[#c_args = ['-DHAVE_DLFCN_H', #" \
-            -e "s#^cpp_args = \[#cpp_args = ['-DHAVE_DLFCN_H', #" tools/sweetgl/ios-cross.txt
-          # Meson's dlfcn.h header check fails in this cross setup while its
-          # dladdr check passes: util/disk_cache.h then uses Dl_info unincluded.
+            -e "s#^c_args = \[#c_args = ['-DHAVE_DLFCN_H', '-DUTIL_ARCH_LITTLE_ENDIAN=1', '-DUTIL_ARCH_BIG_ENDIAN=0', #" \
+            -e "s#^cpp_args = \[#cpp_args = ['-DHAVE_DLFCN_H', '-DUTIL_ARCH_LITTLE_ENDIAN=1', '-DUTIL_ARCH_BIG_ENDIAN=0', #" tools/sweetgl/ios-cross.txt
+          # The scripts were written for Xcode 15 (iOS 17.5 SDK); the runner has
+          # Xcode 16. Meson's dlfcn.h check fails while its dladdr check passes
+          # (util/disk_cache.h: Dl_info undeclared), and the newer SDK passes the
+          # endian.h check, so util/u_endian.h skips its __APPLE__ branch and
+          # sets neither UTIL_ARCH_*_ENDIAN. arm64 is little endian: say so.
           cat tools/sweetgl/ios-cross.txt
 
       - name: Configure Mesa
