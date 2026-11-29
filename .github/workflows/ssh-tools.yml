@@ -60,6 +60,8 @@ jobs:
           #define DROPBEAR_CLI_PASSWORD_AUTH 0
           #define DROPBEAR_X11FWD 0
           #define DROPBEAR_SFTPSERVER 0
+          /* needs setresgid(), which Darwin/iOS does not have */
+          #define DROPBEAR_SVR_DROP_PRIVS 0
           #define DEFAULT_PATH "/usr/bin:/bin:/usr/sbin:/sbin"
           #define DEFAULT_ROOT_PATH "/usr/sbin:/usr/bin:/sbin:/bin"
           EOF
