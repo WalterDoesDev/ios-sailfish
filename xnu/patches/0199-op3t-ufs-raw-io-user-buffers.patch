@@ -1,0 +1,52 @@
+diff --git a/bsd/dev/sweet_ufs.c b/bsd/dev/sweet_ufs.c
+index 8b52190..75c1ee9 100644
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -433,6 +433,15 @@ sweet_ufs_strategy(buf_t bp)
+ 		goto done;
+ 	}
+ 
++	/*
++	 * OP3T 0199: raw (character) device I/O comes through physio, which hands
++	 * over the caller's own user-space buffer, wired but possibly not yet
++	 * writable (copy-on-write). A plain memcpy into it faults unrecoverably
++	 * (panic in memmove, esr 0x9600004f). physio calls the strategy routine
++	 * in the caller's thread, so copyout/copyin with its map are valid here.
++	 */
++	bool user = (buf_flags(bp) & B_PHYS) && (uintptr_t)vaddr < VM_MIN_KERNEL_ADDRESS;
++
+ 	lck_mtx_lock(&sweet_ufs_lock);
+ 	for (uint32_t done = 0; done < count;) {
+ 		uint64_t pos = off + done;
+@@ -444,7 +453,12 @@ sweet_ufs_strategy(buf_t bp)
+ 		if (rd) {
+ 			error = ufs_read_blocks(su.first_block + lba, blocks);
+ 			if (!error) {
+-				memcpy(vaddr + done, (const char *)bounce + skip, want);
++				if (user) {
++					error = copyout((const char *)bounce + skip,
++					    (user_addr_t)(uintptr_t)(vaddr + done), want);
++				} else {
++					memcpy(vaddr + done, (const char *)bounce + skip, want);
++				}
+ 			}
+ 		} else {
+ 			/* Partial device blocks at either end: read, merge, write back. */
+@@ -452,8 +466,15 @@ sweet_ufs_strategy(buf_t bp)
+ 				error = ufs_read_blocks(su.first_block + lba, blocks);
+ 			}
+ 			if (!error) {
+-				memcpy((char *)bounce + skip, vaddr + done, want);
+-				error = ufs_write_blocks(su.first_block + lba, blocks);
++				if (user) {
++					error = copyin((user_addr_t)(uintptr_t)(vaddr + done),
++					    (char *)bounce + skip, want);
++				} else {
++					memcpy((char *)bounce + skip, vaddr + done, want);
++				}
++				if (!error) {
++					error = ufs_write_blocks(su.first_block + lba, blocks);
++				}
+ 			}
+ 		}
+ 		if (error) {
