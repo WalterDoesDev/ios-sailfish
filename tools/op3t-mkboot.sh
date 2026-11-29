@@ -26,7 +26,7 @@ python3 -I tools/mkadt.py "$O/op3t.adt" --op3t
 
 ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=${SWEETUSB:-2} rd=ufsroot0 unentitled_ios_sim_launch=1"
 ARGS+=" ignition_level=1 wdt_test=no_user_checkin ufsrw=1 rootrw=1 launchd_unsecure_cache=1 wdt=-1"
-ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=backboardd cs_enforcement_disable=1 sweetprof=-"
+ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=${SWEETNULL:-backboardd} cs_enforcement_disable=1 sweetprof=-"
 ARGS+=" sweetscreen=${SWEETSCREEN:-4}"
 # Any reset after a panic lands in fastboot with RAM kept (patch 0176), so the
 # panic text in pstore survives for TWRP; a reset into Android would erase it.
