@@ -230,10 +230,10 @@ index 5518e6b..488ad37 100644
 +iokit/Kernel/arm/SweetUSBEthernet.cpp                            optional iokitcpp
 diff --git a/iokit/Kernel/arm/SweetUSBEthernet.cpp b/iokit/Kernel/arm/SweetUSBEthernet.cpp
 new file mode 100644
-index 0000000..426e0f1
+index 0000000..d204236
 --- /dev/null
 +++ b/iokit/Kernel/arm/SweetUSBEthernet.cpp
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,206 @@
 +/*
 + * OP3T: the USB CDC-ECM gadget (bsd/dev/sweet_usb.c) as an IOEthernetController,
 + * so iOS sees a wired Ethernet adapter: configd/IPConfiguration run DHCP on it
@@ -250,6 +250,7 @@ index 0000000..426e0f1
 +#include <IOKit/network/IOEthernetController.h>
 +#include <IOKit/network/IOEthernetInterface.h>
 +#include <IOKit/network/IONetworkMedium.h>
++#include <IOKit/network/IOOutputQueue.h>      /* kIOReturnOutputSuccess */
 +#include <pexpert/pexpert.h>
 +#include <sys/kpi_mbuf.h>
 +
