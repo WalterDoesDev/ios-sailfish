@@ -228,3 +228,214 @@ index 5518e6b..488ad37 100644
  iokit/IOKit/network/IOPacketQueue.cpp                            optional iokitcpp
  iokit/Kernel/arm/SailfishWLAN.cpp                                optional iokitcpp
 +iokit/Kernel/arm/SweetUSBEthernet.cpp                            optional iokitcpp
+diff --git a/iokit/Kernel/arm/SweetUSBEthernet.cpp b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+new file mode 100644
+index 0000000..426e0f1
+--- /dev/null
++++ b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+@@ -0,0 +1,205 @@
++/*
++ * OP3T: the USB CDC-ECM gadget (bsd/dev/sweet_usb.c) as an IOEthernetController,
++ * so iOS sees a wired Ethernet adapter: configd/IPConfiguration run DHCP on it
++ * and it becomes a normal network service (address, router, DNS, reachability),
++ * as a USB Ethernet adapter does on an iPhone. Boot-arg sweetusbnet=1; without
++ * it sweet_usb.c keeps its bare ue0 interface (192.168.7.2, no configd).
++ *
++ * The PC side (tools/op3t-share-internet.sh) runs DHCP/DNS on the link and NATs
++ * the phone out through the PC's own connection.
++ */
++#if defined(ARM64_BOARD_CONFIG_SWEET)
++#include <IOKit/IOLib.h>
++#include <IOKit/IOWorkLoop.h>
++#include <IOKit/network/IOEthernetController.h>
++#include <IOKit/network/IOEthernetInterface.h>
++#include <IOKit/network/IONetworkMedium.h>
++#include <pexpert/pexpert.h>
++#include <sys/kpi_mbuf.h>
++
++extern "C" void sweet_usbeth_output(mbuf_t m);        /* sweet_usb.c: takes the mbuf */
++
++#define USBETH_SPEED    480000000ULL                    /* USB 2.0 high speed */
++
++class SweetUSBEthernet : public IOEthernetController {
++	OSDeclareDefaultStructors(SweetUSBEthernet);
++public:
++	bool start(IOService *provider) APPLE_KEXT_OVERRIDE;
++	bool createWorkLoop(void) APPLE_KEXT_OVERRIDE;
++	IOWorkLoop *getWorkLoop(void) const APPLE_KEXT_OVERRIDE;
++	IOReturn enable(IONetworkInterface *netif) APPLE_KEXT_OVERRIDE;
++	IOReturn disable(IONetworkInterface *netif) APPLE_KEXT_OVERRIDE;
++	IOReturn getHardwareAddress(IOEthernetAddress *addr) APPLE_KEXT_OVERRIDE;
++	UInt32 outputPacket(mbuf_t m, void *param) APPLE_KEXT_OVERRIDE;
++	IOReturn setMulticastMode(bool active) APPLE_KEXT_OVERRIDE;
++	IOReturn setMulticastList(IOEthernetAddress *addrs, UInt32 count) APPLE_KEXT_OVERRIDE;
++	IOReturn setPromiscuousMode(bool active) APPLE_KEXT_OVERRIDE;
++
++	bool attach(const uint8_t *mac);
++	void link(bool up);
++	void input(mbuf_t m);
++private:
++	IOWorkLoop *fLoop;
++	IOEthernetInterface *fNetif;
++	IONetworkMedium *fMedium;
++	IOEthernetAddress fMac;
++	bool fBusy;
++};
++OSDefineMetaClassAndStructors(SweetUSBEthernet, IOEthernetController);
++#define super IOEthernetController
++
++static SweetUSBEthernet *gUSBEth;
++
++bool
++SweetUSBEthernet::start(IOService *provider)
++{
++	int on = 0;
++	if (!PE_parse_boot_argn("sweetusbnet", &on, sizeof(on)) || !on) {
++		return false;
++	}
++	if (!super::start(provider)) {
++		IOLog("SWEET USBETH: IOEthernetController::start FAILED\n");
++		return false;
++	}
++	OSDictionary *media = OSDictionary::withCapacity(1);
++	fMedium = IONetworkMedium::medium(kIOMediumEthernetAuto, USBETH_SPEED);
++	if (!media || !fMedium || !IONetworkMedium::addMedium(media, fMedium) || !publishMediumDictionary(media)) {
++		IOLog("SWEET USBETH: medium dictionary FAILED\n");
++		OSSafeReleaseNULL(media);
++		return false;
++	}
++	media->release();
++	setSelectedMedium(fMedium);
++	/* configd waits for IOKit to go quiet: hold it busy until the USB host
++	 * has configured the gadget and the interface is attached. */
++	fBusy = true;
++	adjustBusy(1);
++	gUSBEth = this;
++	IOLog("SWEET USBETH: started, waiting for the USB host\n");
++	return true;
++}
++
++bool
++SweetUSBEthernet::createWorkLoop(void)
++{
++	fLoop = IOWorkLoop::workLoop();
++	return fLoop != NULL;
++}
++
++IOWorkLoop *
++SweetUSBEthernet::getWorkLoop(void) const
++{
++	return fLoop;
++}
++
++IOReturn
++SweetUSBEthernet::enable(IONetworkInterface *netif __unused)
++{
++	return kIOReturnSuccess;
++}
++
++IOReturn
++SweetUSBEthernet::disable(IONetworkInterface *netif __unused)
++{
++	return kIOReturnSuccess;
++}
++
++IOReturn
++SweetUSBEthernet::getHardwareAddress(IOEthernetAddress *addr)
++{
++	*addr = fMac;
++	return kIOReturnSuccess;
++}
++
++UInt32
++SweetUSBEthernet::outputPacket(mbuf_t m, void *param __unused)
++{
++	sweet_usbeth_output(m);
++	return kIOReturnOutputSuccess;
++}
++
++/* The host gets every frame on the point-to-point USB link anyway. */
++IOReturn
++SweetUSBEthernet::setMulticastMode(bool active __unused)
++{
++	return kIOReturnSuccess;
++}
++
++IOReturn
++SweetUSBEthernet::setMulticastList(IOEthernetAddress *addrs __unused, UInt32 count __unused)
++{
++	return kIOReturnSuccess;
++}
++
++IOReturn
++SweetUSBEthernet::setPromiscuousMode(bool active __unused)
++{
++	return kIOReturnSuccess;
++}
++
++bool
++SweetUSBEthernet::attach(const uint8_t *mac)
++{
++	if (fNetif != NULL) {
++		return true;
++	}
++	memcpy(fMac.bytes, mac, sizeof(fMac.bytes));
++	setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, fMedium, USBETH_SPEED);
++	bool ok = attachInterface((IONetworkInterface **)&fNetif, true);
++	IOLog("SWEET USBETH: Ethernet interface %s\n", ok ? "attached" : "attach FAILED");
++	if (fBusy) {
++		fBusy = false;
++		adjustBusy(-1);
++	}
++	return ok;
++}
++
++void
++SweetUSBEthernet::link(bool up)
++{
++	setLinkStatus(up ? kIONetworkLinkValid | kIONetworkLinkActive : kIONetworkLinkValid, fMedium,
++	    up ? USBETH_SPEED : 0);
++}
++
++/* A whole Ethernet frame (header included), as inputPacket expects. */
++void
++SweetUSBEthernet::input(mbuf_t m)
++{
++	if (fNetif) {
++		fNetif->inputPacket(m);
++	} else {
++		mbuf_freem(m);
++	}
++}
++
++/* For bsd/dev/sweet_usb.c. */
++extern "C" bool
++sweet_usbeth_iokit_ready(void)
++{
++	return gUSBEth != NULL;
++}
++
++extern "C" bool
++sweet_usbeth_iokit_attach(const uint8_t *mac)
++{
++	return gUSBEth != NULL && gUSBEth->attach(mac);
++}
++
++extern "C" void
++sweet_usbeth_iokit_link(bool up)
++{
++	if (gUSBEth) {
++		gUSBEth->link(up);
++	}
++}
++
++extern "C" void
++sweet_usbeth_iokit_input(mbuf_t m)
++{
++	if (gUSBEth) {
++		gUSBEth->input(m);
++	} else {
++		mbuf_freem(m);
++	}
++}
++#endif /* ARM64_BOARD_CONFIG_SWEET */

@@ -55,7 +55,11 @@ jobs:
         run: |
           # Written for the author's Mac (/Volumes/SamsungSSD/..., iPhoneOS17.5.sdk).
           sed -i '' -e "s#/Volumes/SamsungSSD/ios-sailfish#$GITHUB_WORKSPACE#g" \
-            -e 's#iPhoneOS17\.5\.sdk#iPhoneOS.sdk#g' tools/sweetgl/ios-cross.txt
+            -e 's#iPhoneOS17\.5\.sdk#iPhoneOS.sdk#g' \
+            -e "s#^c_args = \[#c_args = ['-DHAVE_DLFCN_H', #" \
+            -e "s#^cpp_args = \[#cpp_args = ['-DHAVE_DLFCN_H', #" tools/sweetgl/ios-cross.txt
+          # Meson's dlfcn.h header check fails in this cross setup while its
+          # dladdr check passes: util/disk_cache.h then uses Dl_info unincluded.
           cat tools/sweetgl/ios-cross.txt
 
       - name: Configure Mesa
