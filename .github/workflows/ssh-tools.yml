@@ -113,12 +113,32 @@ jobs:
           cp toybox ../out/toybox
           file ../out/toybox
 
+      - name: reboot
+        run: |
+          # iOS ships no reboot/launchctl. reboot(2) is in libSystem; on the
+          # OP3T port (sweetresetfb=1) any reset lands in fastboot.
+          cat > reboot.c <<'EOF'
+          #include <stdio.h>
+          #include <string.h>
+          #include <unistd.h>
+          #include <sys/reboot.h>
+          int reboot(int);
+          int main(int argc, char **argv) {
+            int how = argc > 1 && strcmp(argv[1], "-h") == 0 ? RB_HALT : RB_AUTOBOOT;
+            sync();
+            if (reboot(how) != 0) { perror("reboot"); return 1; }
+            return 0;
+          }
+          EOF
+          $IOSCC -O2 -o out/reboot reboot.c
+          file out/reboot
+
       - name: Sign and collect
         run: |
           cd out
           # toybox is optional: sign and list only what was built
           files=""
-          for f in dash dropbear dropbearkey scp toybox; do
+          for f in dash dropbear dropbearkey scp toybox reboot; do
             if [ -f "$f" ]; then codesign -f -s - "$f"; files="$files $f"; fi
           done
           ls -la
