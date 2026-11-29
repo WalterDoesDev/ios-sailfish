@@ -1,0 +1,100 @@
+name: ssh-tools
+
+# SSH access for the iOS port: Dropbear (server + scp), dash (/bin/sh) and
+# toybox (ls, cat, cp, ps, ...) built for iOS 16 arm64 from official release
+# tags with the iPhoneOS SDK, ad-hoc signed (the kernel runs with permissive
+# AMFI and cs_enforcement_disable=1). Installed by tools/op3t-install-ssh.sh.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [op3t]
+    paths:
+      - ".github/workflows/ssh-tools.yml"
+
+env:
+  DROPBEAR_TAG: DROPBEAR_2026.94
+  DASH_TAG: v0.5.13.6
+  TOYBOX_TAG: 0.8.15
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Toolchain
+        run: |
+          brew install autoconf automake libtool
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | head -1)
+          sudo xcode-select -s "$XC"
+          SDK=$(xcrun -sdk iphoneos --show-sdk-path)
+          IOSCC="$(xcrun -sdk iphoneos -f clang) -arch arm64 -isysroot $SDK -miphoneos-version-min=16.0"
+          echo "IOSCC=$IOSCC" >> "$GITHUB_ENV"
+          echo "Xcode $XC, SDK $SDK"
+          mkdir -p out
+
+      - name: Sources
+        run: |
+          git clone -q --depth 1 -b "$DROPBEAR_TAG" https://github.com/mkj/dropbear.git dropbear
+          git clone -q --depth 1 -b "$DASH_TAG" https://git.kernel.org/pub/scm/utils/dash/dash.git dash
+          git clone -q --depth 1 -b "$TOYBOX_TAG" https://github.com/landley/toybox.git toybox
+          for d in dropbear dash toybox; do echo "$d $(git -C $d rev-parse --short HEAD)"; done
+
+      - name: dash
+        run: |
+          cd dash
+          ./autogen.sh
+          ./configure --host=aarch64-apple-darwin --build="$(uname -m)-apple-darwin" \
+            CC="$IOSCC" CC_FOR_BUILD=clang
+          make -j"$(sysctl -n hw.ncpu)"
+          cp src/dash ../out/dash
+          file ../out/dash
+
+      - name: dropbear
+        run: |
+          cd dropbear
+          # Key logins only: no password or PAM code at all; no X11, no SFTP.
+          cat > localoptions.h <<'EOF'
+          #define DROPBEAR_SVR_PASSWORD_AUTH 0
+          #define DROPBEAR_SVR_PAM_AUTH 0
+          #define DROPBEAR_CLI_PASSWORD_AUTH 0
+          #define DROPBEAR_X11FWD 0
+          #define DROPBEAR_SFTPSERVER 0
+          #define DEFAULT_PATH "/usr/bin:/bin:/usr/sbin:/sbin"
+          #define DEFAULT_ROOT_PATH "/usr/sbin:/usr/bin:/sbin:/bin"
+          EOF
+          ./configure --host=aarch64-apple-darwin CC="$IOSCC" --disable-zlib \
+            --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx \
+            --disable-pututline --disable-pututxline
+          make -j"$(sysctl -n hw.ncpu)" PROGRAMS="dropbear dropbearkey scp"
+          cp dropbear dropbearkey scp ../out/
+          file ../out/dropbear ../out/scp
+
+      - name: toybox
+        continue-on-error: true
+        run: |
+          cd toybox
+          # Applet list from a macOS build of the same config (iOS binaries cannot run here).
+          make macos_defconfig
+          make -j"$(sysctl -n hw.ncpu)" toybox
+          ./toybox | tr ' ' '\n' | grep -v '^$' > ../out/toybox-applets.txt
+          make clean
+          make macos_defconfig
+          make -j"$(sysctl -n hw.ncpu)" toybox CC="$IOSCC" HOSTCC=clang
+          cp toybox ../out/toybox
+          file ../out/toybox
+
+      - name: Sign and collect
+        run: |
+          cd out
+          for f in dash dropbear dropbearkey scp toybox; do
+            [ -f "$f" ] && codesign -f -s - "$f"
+          done
+          ls -la
+          shasum -a 256 dash dropbear dropbearkey scp toybox 2>/dev/null > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ssh-tools
+          path: out/
