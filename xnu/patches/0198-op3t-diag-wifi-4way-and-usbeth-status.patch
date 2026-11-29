@@ -68,18 +68,19 @@ index 9168958..faa7e07 100644
  	}
  }
 diff --git a/iokit/Kernel/arm/SweetUSBEthernet.cpp b/iokit/Kernel/arm/SweetUSBEthernet.cpp
-index d2f9d01..6968151 100644
+index d2f9d01..e8136d9 100644
 --- a/iokit/Kernel/arm/SweetUSBEthernet.cpp
 +++ b/iokit/Kernel/arm/SweetUSBEthernet.cpp
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,8 @@
  #include <IOKit/network/IOOutputQueue.h>      /* kIOReturnOutputSuccess */
  #include <pexpert/pexpert.h>
  #include <sys/kpi_mbuf.h>
 +#include <net/kpi_interface.h>
++#include <net/if.h>                    /* IFF_UP, IFF_RUNNING */
  
  extern "C" void sweet_usbeth_output(mbuf_t m);        /* sweet_usb.c: takes the mbuf */
  
-@@ -47,6 +48,9 @@ private:
+@@ -47,6 +49,9 @@ private:
  	bool fBusy;
  	bool fSawIfnet, fSawOutput;     /* OP3T 0196: one-time progress markers */
  	uint32_t fRxDropped;
@@ -89,7 +90,7 @@ index d2f9d01..6968151 100644
  };
  OSDefineMetaClassAndStructors(SweetUSBEthernet, IOEthernetController);
  #define super IOEthernetController
-@@ -98,6 +102,7 @@ SweetUSBEthernet::getWorkLoop(void) const
+@@ -98,6 +103,7 @@ SweetUSBEthernet::getWorkLoop(void) const
  IOReturn
  SweetUSBEthernet::enable(IONetworkInterface *netif __unused)
  {
@@ -97,7 +98,7 @@ index d2f9d01..6968151 100644
  	IOLog("SWEET USBETH: enabled by the network stack (ifnet %p)\n", fNetif ? (void *)fNetif->getIfnet() : NULL);
  	/*
  	 * OP3T 0197: report the link again now. attach() set it before
-@@ -125,6 +130,7 @@ SweetUSBEthernet::getHardwareAddress(IOEthernetAddress *addr)
+@@ -125,6 +131,7 @@ SweetUSBEthernet::getHardwareAddress(IOEthernetAddress *addr)
  UInt32
  SweetUSBEthernet::outputPacket(mbuf_t m, void *param __unused)
  {
@@ -105,7 +106,7 @@ index d2f9d01..6968151 100644
  	if (!fSawOutput) {
  		fSawOutput = true;
  		IOLog("SWEET USBETH: first frame from the stack (%u bytes)\n", (unsigned)mbuf_pkthdr_len(m));
-@@ -201,7 +207,27 @@ SweetUSBEthernet::input(mbuf_t m)
+@@ -201,7 +208,27 @@ SweetUSBEthernet::input(mbuf_t m)
  	}
  }
  
