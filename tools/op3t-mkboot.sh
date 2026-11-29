@@ -13,6 +13,7 @@
 # on the PC after fastboot boot; SWEETUSB=0 turns it off.
 # Screen mirror (sweetscreen=FPS, patch 0187): python3 -I tools/op3t-screen.py
 # Wi-Fi (QCA6174, sailfishwlan=1) is on; WIFI=0 turns it off.
+# USBNET=1: internet over USB (sweetusbnet=1, run tools/op3t-share-internet.sh).
 # Boot it with: fastboot boot shim/out/op3t-boot.img  (nothing is flashed)
 set -euo pipefail
 kernel=$(realpath "$1") stock=$(realpath "$2") profile=${3:-safe}
@@ -27,6 +28,12 @@ ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=${SWEETUSB:-2} r
 ARGS+=" ignition_level=1 wdt_test=no_user_checkin ufsrw=1 rootrw=1 launchd_unsecure_cache=1 wdt=-1"
 ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=backboardd cs_enforcement_disable=1 sweetprof=-"
 ARGS+=" sweetscreen=${SWEETSCREEN:-4}"
+if [[ ${USBNET:-0} == 1 ]]; then
+	# USB link as an IOKit Ethernet adapter (patch 0193): iOS runs DHCP on it.
+	# Needs tools/op3t-share-internet.sh on the PC, or the phone gets no
+	# address on the link and the live log / mirror have nowhere to go.
+	ARGS+=" sweetusbnet=1"
+fi
 blobs=()
 if [[ ${WIFI:-1} == 1 ]]; then
 	# QCA6174 on PCIe, same wiring as the Pixel 1 (stock 3T DT: rome_vreg PM8994
