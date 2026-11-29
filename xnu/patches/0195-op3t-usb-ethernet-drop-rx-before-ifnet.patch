@@ -1,0 +1,25 @@
+diff --git a/iokit/Kernel/arm/SweetUSBEthernet.cpp b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+index d204236..d5b74b8 100644
+--- a/iokit/Kernel/arm/SweetUSBEthernet.cpp
++++ b/iokit/Kernel/arm/SweetUSBEthernet.cpp
+@@ -162,11 +162,18 @@ SweetUSBEthernet::link(bool up)
+ 	    up ? USBETH_SPEED : 0);
+ }
+ 
+-/* A whole Ethernet frame (header included), as inputPacket expects. */
++/*
++ * A whole Ethernet frame (header included), as inputPacket expects.
++ * OP3T 0195: the BSD ifnet behind the interface exists only once the network
++ * stack has named and attached it (en1), some time after attachInterface();
++ * inputPacket() asserts _backingIfnet (boot 11 panic: IONetworkInterface.cpp
++ * :916, a frame from the host arrived in between). Drop frames until then;
++ * the host retries ARP/DHCP.
++ */
+ void
+ SweetUSBEthernet::input(mbuf_t m)
+ {
+-	if (fNetif) {
++	if (fNetif && fNetif->getIfnet() != NULL) {
+ 		fNetif->inputPacket(m);
+ 	} else {
+ 		mbuf_freem(m);
