@@ -8,12 +8,15 @@
 # Then write the image to the phone (full rewrite) and boot with USBNET=1 plus
 # tools/op3t-share-internet.sh on the PC; log in with: ssh root@192.168.7.2
 set -euo pipefail
+trap 'echo "op3t-install-ssh: failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 IMG=research/ios16-root.img
 T=research/ssh-tools
 home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)
-key=${1:-$(ls "$home"/.ssh/id_ed25519.pub "$home"/.ssh/id_ecdsa.pub "$home"/.ssh/id_rsa.pub 2>/dev/null | head -1)}
+# (ls exits non-zero when some of these key types do not exist: that is fine)
+key=${1:-$(ls "$home"/.ssh/id_ed25519.pub "$home"/.ssh/id_ecdsa.pub "$home"/.ssh/id_rsa.pub 2>/dev/null | head -1 || true)}
+echo "public key: $key"
 [[ -n $key && -s $key ]] || { echo "no SSH public key: run ssh-keygen -t ed25519 first" >&2; exit 1; }
 for f in dropbear dropbearkey scp dash; do [[ -s $T/$f ]] || { echo "missing $T/$f" >&2; exit 1; }; done
 
