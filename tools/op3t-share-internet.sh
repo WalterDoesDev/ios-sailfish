@@ -27,6 +27,10 @@ kill_ours() {
 	for p in $(pgrep -f 'dnsmasq .*--listen-address=192.168.7.1' || true); do
 		kill "$p" 2>/dev/null && echo "stopped old dnsmasq $p"
 	done
+	# the address keeper started by "start"
+	for p in $(pgrep -f 'op3t-share-internet keeper' || true); do
+		kill "$p" 2>/dev/null && echo "stopped address keeper $p"
+	done
 	sleep 0.5
 }
 uplink=${2:-$(ip route show default | awk '{print $5; exit}')}
@@ -72,6 +76,20 @@ table ip op3t {
 EOF
 ufw_rules allow "$dev"
 echo "forwarding on, NAT 192.168.7.0/24 -> $uplink, ufw rules added"
+# Every phone reboot re-creates the USB interface without its address: put
+# 192.168.7.1 back whenever the link reappears (dnsmasq --bind-dynamic
+# follows it; the ufw rules match the unchanged interface name).
+(
+	exec -a "op3t-share-internet keeper" bash -c '
+	while sleep 1; do
+		d=$(ip -br link | awk -v m="'"$MAC_PC"'" "tolower(\$3)==m {print \$1; exit}")
+		[[ -n $d ]] || continue
+		ip -4 addr show "$d" | grep -q 192.168.7.1/24 && continue
+		nmcli device modify "$d" ipv4.method manual ipv4.addresses 192.168.7.1/24 ipv6.method disabled >/dev/null 2>&1 ||
+			ip addr add 192.168.7.1/24 dev "$d" 2>/dev/null
+		echo "$(date +%T) phone link back on $d: 192.168.7.1 restored"
+	done'
+) &
 echo "running dnsmasq on $dev (Ctrl-C to stop; then: sudo $0 stop)"
 exec dnsmasq --keep-in-foreground --log-dhcp --log-facility=- --conf-file=/dev/null \
 	--interface="$dev" --bind-dynamic --listen-address=192.168.7.1 --except-interface=lo \
