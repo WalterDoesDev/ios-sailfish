@@ -28,6 +28,9 @@ ARGS="debug=0xc serial=3 cpus=4 keepsyms=1 -noprogress sweetusb=${SWEETUSB:-2} r
 ARGS+=" ignition_level=1 wdt_test=no_user_checkin ufsrw=1 rootrw=1 launchd_unsecure_cache=1 wdt=-1"
 ARGS+=" sweetfb_noconsole=1 sweetsample=- sweetnull=backboardd cs_enforcement_disable=1 sweetprof=-"
 ARGS+=" sweetscreen=${SWEETSCREEN:-4}"
+# Any reset after a panic lands in fastboot with RAM kept (patch 0176), so the
+# panic text in pstore survives for TWRP; a reset into Android would erase it.
+ARGS+=" sweetresetfb=1"
 if [[ ${USBNET:-0} == 1 ]]; then
 	# USB link as an IOKit Ethernet adapter (patch 0193): iOS runs DHCP on it.
 	# Needs tools/op3t-share-internet.sh on the PC, or the phone gets no
