@@ -86,6 +86,15 @@ jobs:
           # make.sh checks that $CC is one command: compiler path in CC, the
           # iOS target flags (-arch, -isysroot, -miphoneos-version-min) separately.
           TCC=${IOSCC%% *}; TFLAGS=${IOSCC#* }
+          # lib/portability.c includes <sys/disk.h> on __APPLE__ for two block
+          # device ioctls; the iOS SDK lacks the header, XNU has the ioctls.
+          # Values from xnu-8796 bsd/sys/disk.h.
+          mkdir -p ../ios-include/sys
+          printf '%s\n' '#pragma once' '#include <stdint.h>' '#include <sys/ioctl.h>' \
+            "#define DKIOCGETBLOCKSIZE _IOR('d', 24, uint32_t)" \
+            "#define DKIOCGETBLOCKCOUNT _IOR('d', 25, uint64_t)" > ../ios-include/sys/disk.h
+          cat ../ios-include/sys/disk.h
+          TFLAGS="$TFLAGS -I$PWD/../ios-include"
           echo "CC=$TCC"; echo "flags=$TFLAGS"
           # Some commands use Linux-only calls (readahead: posix_fadvise). Disable
           # each command whose source fails for iOS and retry; the phone lists the
